@@ -58,6 +58,7 @@ Rules:
 ## The refactor route
 
 No spec. You create the feature branch, worktree and state, then make-plan writes the plan.
+`<main>` is the first path `git worktree list` prints.
 
 **Name.** Short, kebab-case: no `/`, no spaces, no leading `-`. Refuse it, and propose
 `<name>-2`, if any of these holds:
@@ -65,26 +66,17 @@ No spec. You create the feature branch, worktree and state, then make-plan write
   (`git ls-remote --exit-code --heads origin <name>`)
 - any PR: `gh pr list --head <name> --state all --json number` is not `[]`. If `gh` exits
   non-zero, stop with its error; never read that as "no PR".
-- a state dir (`test -d "$(cstack-state <name> path)"`) or the worktree path below
+- a state dir (`test -d "$(git rev-parse --path-format=absolute --git-common-dir)/cstack/<name>"`)
+  or the worktree `<main>/.claude/worktrees/<name>`
 - the name is `cstack` or starts with `cstack/` (task branches live under `cstack/`). If the repo
   has a branch named `cstack`, say so in one line and stop until the user renames it.
 
-**Create**, in this order (all from the session's checkout; `<main>` is the first path
-`git worktree list` prints):
-1. `git fetch`. If `git rev-parse -q --verify origin/HEAD` fails, `git remote set-head origin -a`.
-2. `git worktree add --no-track -b <name> <main>/.claude/worktrees/<name> origin/HEAD`.
-3. `cstack-state <name> init`, then
-   `cstack-state <name> append event feature <name> <main>/.claude/worktrees/<name> done`.
-4. **Setup:** copy into the worktree every file of `<main>` that matches `.worktreeinclude` and is
-   gitignored (`git -C <main> ls-files --others --ignored --exclude-from=.worktreeinclude |
-   git -C <main> check-ignore --stdin` lists them), at the same relative paths. Then
-   run the repo's dependency install in the worktree, as its CLAUDE.md or lockfile says
-   (`run_in_background`).
-5. `cstack-state <name> append event spec-approved done` (on this route it marks setup done).
+**Create:** follow `${CLAUDE_PLUGIN_ROOT}/skills/make-spec/feature-setup.md`, skipping step 4
+(no SPEC.md). Its step 7 appends `event spec-approved done`, which on this route marks setup done.
 
 **Re-entry** (`cstack:orchestrate`'s continuation sends you here when the state has
-`event feature` but no SPEC.md and no `spec-approved`): skip the name check and steps 1-3, and
-resume at setup.
+`event feature` but no SPEC.md, no draft and no `spec-approved`): feature-setup.md's re-entry,
+skipping step 4.
 
 **Spec folder:** `<worktree>/specs/<name>/`, unless the repo's CLAUDE.md or a README in its spec
 directory names another location or layout; then use the repo's path and file names.

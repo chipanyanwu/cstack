@@ -27,8 +27,9 @@ retried), and build nothing.
 ## 3. Before the plan is approved
 
 No `event plan-approved done`: nothing starts. Re-enter at the step the files show:
-- `event feature` but no SPEC.md in `<wt>`'s spec folder and no `spec-approved`: the refactor
-  route; re-enter cstack:build's refactor setup ("Re-entry").
+- `event feature` but no SPEC.md in `<wt>`'s spec folder, no draft SPEC.md in the session's checkout's spec
+  folder and no `spec-approved`: the refactor route; re-enter cstack:build's refactor setup
+  ("Re-entry").
 - No `event spec-approved done`: `cstack:make-spec`, past `event feature` (it resumes at setup and
   skips the name check).
 - Otherwise: `cstack:make-plan`, at the plan not yet approved.
