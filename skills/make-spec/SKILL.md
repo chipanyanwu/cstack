@@ -26,7 +26,7 @@ Pick a short kebab-case name: lowercase letters, digits and `-`, starting with a
 - `git rev-parse -q --verify refs/heads/<name>` or `git ls-remote --exit-code --heads origin <name>` finds a branch
 - `gh pr list --head <name> --state all --json number` prints a non-empty list. If `gh` exits non-zero, stop and show its error; never read a failure as "no PR".
 - `$(git rev-parse --path-format=absolute --git-common-dir)/cstack/<name>` exists (a state dir)
-- `<main checkout>/.claude/worktrees/<name>` exists (the main checkout is the first `worktree` line of `git worktree list --porcelain`)
+- `<main checkout>/.cstack/worktrees/<name>` exists (the main checkout is the first `worktree` line of `git worktree list --porcelain`)
 
 If the user has a branch named `cstack`, say in one line that cstack needs that name free and stop until they rename it.
 

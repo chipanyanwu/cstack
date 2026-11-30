@@ -67,7 +67,7 @@ No spec. You create the feature branch, worktree and state, then make-plan write
 - any PR: `gh pr list --head <name> --state all --json number` is not `[]`. If `gh` exits
   non-zero, stop with its error; never read that as "no PR".
 - a state dir (`test -d "$(git rev-parse --path-format=absolute --git-common-dir)/cstack/<name>"`)
-  or the worktree `<main>/.claude/worktrees/<name>`
+  or the worktree `<main>/.cstack/worktrees/<name>`
 - the name is `cstack` or starts with `cstack/` (task branches live under `cstack/`). If the repo
   has a branch named `cstack`, say so in one line and stop until the user renames it.
 

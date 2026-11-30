@@ -39,8 +39,8 @@ echo x | "$S" feat write /tmp/evil 2>/dev/null; rc_nonzero "write refuses an abs
 eq "state unchanged by refused writes" 2 "$("$S" feat show | wc -l | tr -d ' ')"
 
 # --list and --status from a worktree resolve to the same common dir
-git worktree add -q -b feat "$R/.claude/worktrees/feat" 2>/dev/null
-"$S" feat append "event feature feat $R/.claude/worktrees/feat done"
+git worktree add -q -b feat "$R/.cstack/worktrees/feat" 2>/dev/null
+"$S" feat append "event feature feat $R/.cstack/worktrees/feat done"
 "$S" feat append "running t2 pid 1"
 "$S" feat append "running t2 agent1 /wt cstack/feat/t2 pid 1"
 "$S" feat append "running t3 pid 1"
@@ -51,10 +51,10 @@ git worktree add -q -b feat "$R/.claude/worktrees/feat" 2>/dev/null
 "$S" other init
 "$S" other append "event spec-approved done"
 "$S" "sp ace" init 2>/dev/null; rc_nonzero "rejects a name with a space" $?
-cd "$R/.claude/worktrees/feat" || exit 1
+cd "$R/.cstack/worktrees/feat" || exit 1
 eq "path from a worktree" "$common/cstack/feat" "$("$S" feat path)"
-eq "--list" "$(printf 'feat\tfeat\t%s' "$R/.claude/worktrees/feat")" "$("$S" --list)"
-eq "--status" "cstack state: feat, 2 running, worktree $R/.claude/worktrees/feat" "$("$S" --status)"
+eq "--list" "$(printf 'feat\tfeat\t%s' "$R/.cstack/worktrees/feat")" "$("$S" --list)"
+eq "--status" "cstack state: feat, 2 running, worktree $R/.cstack/worktrees/feat" "$("$S" --status)"
 cd "$R" || exit 1
 
 # a worktree path with a space
