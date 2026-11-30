@@ -1,0 +1,10 @@
+#!/bin/bash
+# cstack-session-pid: print the pid of the Claude Code session that runs this command.
+# The Bash tool runs a shell whose parent is claude, so this script's $PPID is that
+# shell and its parent is the session. A script (rather than `$PPID` inline) so the
+# command can be allow-listed as Bash(cstack-session-pid).
+pid=$(ps -o ppid= -p "$PPID" 2>/dev/null | tr -d '[:space:]')
+case $pid in
+  ''|*[!0-9]*) echo "cstack-session-pid: cannot read the parent of $PPID" >&2; exit 1 ;;
+esac
+printf '%s\n' "$pid"

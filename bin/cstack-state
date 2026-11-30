@@ -1,0 +1,167 @@
+#!/bin/bash
+# cstack-state: the only access to a feature's untracked state.
+# State dir: <git-common-dir>/cstack/<feature>/, state file: <dir>/state.
+#
+#   cstack-state <feature> init            create the state dir and an empty state file (keeps an existing one)
+#   cstack-state <feature> show            print the state file
+#   cstack-state <feature> append <line>   append one line (several args are joined with spaces)
+#   cstack-state <feature> write <file>    write stdin to <dir>/<file> (relative, no "..", not "state")
+#   cstack-state <feature> path            print the state dir
+#   cstack-state <feature> delete          remove the state dir (succeeds if it is already gone)
+#   cstack-state --list                    <name>\t<branch>\t<worktree> per feature with an "event feature" line
+#   cstack-state --status                  "cstack state: <name>, <n> running, worktree <path>" per feature (for the hook)
+#
+# Outside a git repo every subcommand exits non-zero with "not a git repository",
+# except --status, which prints nothing and exits 0.
+
+die() { printf 'cstack-state: %s\n' "$1" >&2; exit "${2:-1}"; }
+
+usage() {
+  sed -n '4,12p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+root_dir() {
+  local common
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  [ -n "$common" ] || return 1
+  printf '%s/cstack' "$common"
+}
+
+# Prints "<branch>\t<worktree>" from the last "event feature <branch> <worktree> done" line.
+feature_line() {
+  local file=$1 line rest branch wt found=""
+  [ -f "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      'event feature '*' done')
+        rest=${line#event feature }
+        rest=${rest% done}
+        branch=${rest%% *}
+        wt=${rest#* }
+        [ "$wt" = "$rest" ] && wt=""
+        found=$(printf '%s\t%s' "$branch" "$wt")
+        ;;
+    esac
+  done < "$file"
+  [ -n "$found" ] || return 1
+  printf '%s\n' "$found"
+}
+
+# Counts task ids whose last running/merged/abandoned line is "running".
+count_running() {
+  local file=$1 line kind id ids="" n=0 last
+  [ -f "$file" ] || { echo 0; return; }
+  # Collect the last state kind per id, in a newline-separated "id kind" list.
+  while IFS= read -r line || [ -n "$line" ]; do
+    kind=${line%% *}
+    case $kind in
+      running|merged|abandoned) ;;
+      *) continue ;;
+    esac
+    id=${line#* }
+    id=${id%% *}
+    [ -n "$id" ] && [ "$id" != "$line" ] || continue
+    ids=$(printf '%s\n' "$ids" | grep -v -x -F -e "$id running" -e "$id merged" -e "$id abandoned")
+    ids=$(printf '%s\n%s %s' "$ids" "$id" "$kind")
+  done < "$file"
+  n=$(printf '%s\n' "$ids" | grep -c ' running$')
+  echo "$n"
+}
+
+valid_name() {
+  case $1 in
+    ''|-*|*/*|.|..|*[[:space:]]*) return 1 ;;
+  esac
+  return 0
+}
+
+case ${1-} in
+  --status)
+    root=$(root_dir) || exit 0
+    [ -d "$root" ] || exit 0
+    for d in "$root"/*/; do
+      [ -d "$d" ] || continue
+      d=${d%/}
+      name=${d##*/}
+      fl=$(feature_line "$d/state") || continue
+      wt=$(printf '%s' "$fl" | cut -f2-)
+      n=$(count_running "$d/state")
+      printf 'cstack state: %s, %s running, worktree %s\n' "$name" "$n" "$wt"
+    done
+    exit 0
+    ;;
+  --list)
+    root=$(root_dir) || die "not a git repository"
+    [ -d "$root" ] || exit 0
+    for d in "$root"/*/; do
+      [ -d "$d" ] || continue
+      d=${d%/}
+      name=${d##*/}
+      fl=$(feature_line "$d/state") || continue
+      printf '%s\t%s\n' "$name" "$fl"
+    done
+    exit 0
+    ;;
+  ''|-h|--help)
+    usage
+    ;;
+esac
+
+feature=$1
+cmd=${2-}
+[ -n "$cmd" ] || usage
+root=$(root_dir) || die "not a git repository"
+valid_name "$feature" || die "invalid feature name: $feature"
+dir=$root/$feature
+state=$dir/state
+
+need_state() { [ -f "$state" ] || die "no state for $feature (run: cstack-state $feature init)"; }
+
+case $cmd in
+  init)
+    [ $# -eq 2 ] || usage
+    mkdir -p "$dir" || die "cannot create $dir"
+    [ -f "$state" ] || : > "$state" || die "cannot create $state"
+    ;;
+  show)
+    [ $# -eq 2 ] || usage
+    need_state
+    cat "$state"
+    ;;
+  append)
+    [ $# -ge 3 ] || usage
+    need_state
+    shift 2
+    line="$*"
+    [ -n "$line" ] || die "empty line"
+    case $line in
+      *$'\n'*|*$'\r'*) die "a state line must be a single line" ;;
+    esac
+    printf '%s\n' "$line" >> "$state" || die "cannot write $state"
+    ;;
+  write)
+    [ $# -eq 3 ] || usage
+    need_state
+    f=$3
+    case $f in
+      ''|/*|..|../*|*/..|*/../*|*/) die "invalid file name: $f" ;;
+    esac
+    [ "$f" = state ] && die "the state file is append-only; use append"
+    case $f in */*) mkdir -p "$dir/${f%/*}" || die "cannot create $dir/${f%/*}" ;; esac
+    cat > "$dir/$f" || die "cannot write $dir/$f"
+    ;;
+  path)
+    [ $# -eq 2 ] || usage
+    need_state
+    printf '%s\n' "$dir"
+    ;;
+  delete)
+    [ $# -eq 2 ] || usage
+    [ -e "$dir" ] || exit 0
+    rm -rf "$dir" || die "cannot delete $dir"
+    ;;
+  *)
+    usage
+    ;;
+esac
