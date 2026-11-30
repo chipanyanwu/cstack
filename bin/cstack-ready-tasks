@@ -1,0 +1,433 @@
+#!/usr/bin/env bash
+# cstack-ready-tasks: which tasks of a cstack plan can start now.
+#
+#   cstack-ready-tasks <spec-folder> <feature>   validate, then list ready tasks
+#   cstack-ready-tasks --check <spec-folder>     validate only
+#
+# The task table is the one fenced table in <spec-folder>/plan.md whose header is
+#   id | milestone | scenarios | after | writes | weight | verify
+# Scenario ids come from `### S<n> <title>` headings in <spec-folder>/SPEC.md
+# (no SPEC.md: coverage is skipped). State comes from `cstack-state <feature> show`;
+# only running, merged, abandoned and event lines are read, and for each task id
+# the last running/merged/abandoned line wins. The feature branch is named by the
+# `event feature <branch> <worktree> done` line. Uses no tokens: bash, git, awk.
+#
+# Output lines:
+#   ready <id> <weight> branch <branch> [wip <sha>]
+#   waiting <id>: <reason>[; <reason>...]
+#   running: <ids>        merged: <ids>
+#   slots: 5 cap, <n> running, <n> free
+#   machine: load <1m>/<cores> cores, swap <used>/<total> used, heavy running <n>
+#   error: <message>
+# Exit: 0 ok, 1 validation errors reported, 2 could not run.
+
+set -u
+
+CAP=5
+HEADER='id|milestone|scenarios|after|writes|weight|verify'
+
+usage() {
+  echo "usage: cstack-ready-tasks <spec-folder> <feature>" >&2
+  echo "       cstack-ready-tasks --check <spec-folder>" >&2
+  exit 2
+}
+
+die() { echo "cstack-ready-tasks: $*" >&2; exit 2; }
+
+mode=run
+if [ "${1:-}" = "--check" ]; then
+  mode=check
+  [ $# -eq 2 ] || usage
+  spec=$2
+  feature=
+else
+  [ $# -eq 2 ] || usage
+  spec=$1
+  feature=$2
+fi
+
+[ -d "$spec" ] || die "no such spec folder: $spec"
+[ -f "$spec/plan.md" ] || die "no plan.md in $spec"
+
+# Repo-relative path of the spec folder (for the write-set rule).
+spec_rel=$(git -C "$spec" rev-parse --show-prefix 2>/dev/null) ||
+  die "$spec is not inside a git repository"
+spec_rel=${spec_rel%/}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/cstack-ready.XXXXXX") || die "mktemp failed"
+trap 'rm -rf "$tmp"' EXIT
+
+# --- the task table -> rows.tsv (lineno, then the seven cells) ---------------
+awk -v header="$HEADER" -v out="$tmp/rows.tsv" -v errs="$tmp/table-errors" '
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+BEGIN { infence = 0; intable = 0; tables = 0 }
+/^[ \t]*```/ {
+  infence = !infence; intable = 0; first = 1; next
+}
+infence {
+  line = $0
+  if (first) {
+    if (trim(line) == "") next
+    first = 0
+    h = line; gsub(/[ \t]/, "", h); sub(/^\|/, "", h); sub(/\|$/, "", h)
+    if (h == header) { intable = 1; tables++ }
+    next
+  }
+  if (!intable || tables > 1) next
+  t = trim(line)
+  if (t == "") next
+  if (t ~ /^[|:\- \t]+$/) next            # separator row
+  if (substr(t, 1, 1) == "|") { sub(/^\|/, "", t); sub(/\|$/, "", t) }   # outer pipes only when the row opens with one
+  n = split(t, c, "|")
+  if (n != 7) {
+    id = trim(c[1])
+    printf "plan.md line %d: expected 7 columns, found %d\t%s\n", NR, n, id >> errs
+    next
+  }
+  row = NR
+  for (i = 1; i <= 7; i++) row = row "\t" trim(c[i])
+  print row >> out
+}
+END {
+  if (tables == 0) print "NOTABLE" >> errs
+  else if (tables > 1) printf "plan.md has %d task tables; only the first is read\t\n", tables >> errs
+}
+' "$spec/plan.md"
+
+if [ -f "$tmp/table-errors" ] && grep -q '^NOTABLE$' "$tmp/table-errors"; then
+  die "no task table in $spec/plan.md (a fenced block whose header is: id | milestone | scenarios | after | writes | weight | verify)"
+fi
+touch "$tmp/rows.tsv" "$tmp/table-errors"
+
+# --- SPEC.md scenarios -------------------------------------------------------
+has_spec=0
+if [ -f "$spec/SPEC.md" ]; then
+  has_spec=1
+  awk '/^### S[0-9]+([ \t]|$)/ { print $2 }' "$spec/SPEC.md" > "$tmp/scenarios"
+else
+  : > "$tmp/scenarios"
+fi
+
+# --- state -------------------------------------------------------------------
+: > "$tmp/state"
+: > "$tmp/merged-check"
+branch=
+if [ "$mode" = run ]; then
+  command -v cstack-state >/dev/null 2>&1 || die "cstack-state not found on PATH"
+  cstack-state "$feature" show > "$tmp/state" 2> "$tmp/state-err" ||
+    die "cstack-state $feature show failed: $(head -n 1 "$tmp/state-err")"
+
+  branch=$(awk '{ sub(/^[ \t]+/, "") } $1 == "event" && $2 == "feature" && $NF == "done" && NF >= 4 { b = $3 } END { print b }' "$tmp/state")
+  if [ -z "$branch" ]; then
+    branch=$feature
+    echo "no event feature line in the state; using branch $branch" > "$tmp/branch-error"
+  fi
+  if ! git -C "$spec" rev-parse -q --verify "refs/heads/$branch^{commit}" >/dev/null 2>&1 &&
+     ! git -C "$spec" rev-parse -q --verify "$branch^{commit}" >/dev/null 2>&1; then
+    echo "feature branch $branch does not exist; no merged line can be confirmed" >> "$tmp/branch-error"
+    branch=
+  fi
+
+  # Last merged line per task, if merged is its last state: check the sha in git.
+  awk '
+  { sub(/^[ \t]+/, "") }
+  $1 == "running" || $1 == "merged" || $1 == "abandoned" { last[$2] = $1; sha[$2] = $3 }
+  END { for (id in last) if (last[id] == "merged") print id, sha[id] }
+  ' "$tmp/state" | while read -r id sha; do
+    if [ -n "$branch" ] && [ -n "$sha" ] &&
+       git -C "$spec" merge-base --is-ancestor "$sha" "$branch" >/dev/null 2>&1; then
+      echo "$id ok"
+    else
+      echo "$id bad $sha"
+    fi
+  done > "$tmp/merged-check"
+fi
+
+# --- machine state (information only) ----------------------------------------
+machine_line() {
+  local load cores swap_used swap_total
+  if [ -r /proc/loadavg ]; then
+    load=$(awk '{ print $1 }' /proc/loadavg)
+  else
+    load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ gsub(/[{}]/, ""); print $1 }')
+  fi
+  cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
+  if [ -r /proc/meminfo ]; then
+    swap_used=$(awk '/^SwapTotal:/ { t = $2 } /^SwapFree:/ { f = $2 } END { printf "%.0fM", (t - f) / 1024 }' /proc/meminfo)
+    swap_total=$(awk '/^SwapTotal:/ { printf "%.0fM", $2 / 1024 }' /proc/meminfo)
+  else
+    local su
+    su=$(sysctl -n vm.swapusage 2>/dev/null)
+    swap_total=$(printf '%s\n' "$su" | sed -n 's/.*total = \([0-9.]*[A-Z]\).*/\1/p')
+    swap_used=$(printf '%s\n' "$su" | sed -n 's/.*used = \([0-9.]*[A-Z]\).*/\1/p')
+  fi
+  printf 'machine: load %s/%s cores, swap %s/%s used, heavy running %s\n' \
+    "${load:-?}" "${cores:-?}" "${swap_used:-?}" "${swap_total:-?}" "$1"
+}
+
+# --- validation and scheduling ------------------------------------------------
+: > "$tmp/out"
+awk -F '\t' -v mode="$mode" -v cap="$CAP" -v feature="$feature" \
+    -v has_spec="$has_spec" -v spec_rel="$spec_rel" \
+    -v rowsf="$tmp/rows.tsv" -v scenf="$tmp/scenarios" -v statef="$tmp/state" \
+    -v mergedf="$tmp/merged-check" -v tabErrf="$tmp/table-errors" \
+    -v branchErrf="$tmp/branch-error" -v heavyf="$tmp/heavy" '
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function empty(s) { s = trim(s); return s == "" || s == "-" }
+function err(msg, ids,   n, a, i) {
+  errors[++nerr] = msg
+  n = split(ids, a, " ")
+  for (i = 1; i <= n; i++) if (a[i] != "") bad[a[i]] = 1
+}
+function prefix(a, b) { return substr(b, 1, length(a)) == a }
+function overlaps(a, b) { return prefix(a, b) || prefix(b, a) }
+# A write prefix covers the spec folder, or a file under a verify skill features/.
+function forbidden(w,   rest, i, r2) {
+  if (overlaps(w, spec_rel "/")) return "the spec folder " spec_rel "/"
+  base = ".claude/skills/verify-"
+  if (prefix(w, base)) return "verify skill features/"
+  if (prefix(base, w)) {
+    rest = substr(w, length(base) + 1)
+    i = index(rest, "/")
+    if (i == 0) return "verify skill features/"
+    r2 = substr(rest, i + 1)
+    if (prefix(r2, "features/") || prefix("features/", r2)) return "verify skill features/"
+  }
+  return ""
+}
+# Write-set cells -> wl[id, k], nw[id]. Returns "" or an error.
+function parse_writes(id, cell,   n, a, i, e, k) {
+  nw[id] = 0
+  if (empty(cell)) return ""
+  n = split(cell, a, ",")
+  for (i = 1; i <= n; i++) {
+    e = trim(a[i])
+    if (e == "") return "empty entry"
+    if (e !~ /^[A-Za-z0-9._@+*\/\-]+$/) return "\"" e "\" is not a path"
+    if (e ~ /^\// || e == "." || e == "./" || e ~ /(^|\/)\.\.(\/|$)/) return "\"" e "\" is not a repo-relative path prefix"
+    while (substr(e, 1, 2) == "./") e = substr(e, 3)
+    k = ++nw[id]; wl[id, k] = e
+  }
+  return ""
+}
+BEGIN {
+  # scenarios
+  while ((getline line < scenf) > 0) if (line != "") { scen[line] = 1; scenorder[++nscen] = line }
+  # table-level errors (bad rows name their id in field 2)
+  while ((getline line < tabErrf) > 0) {
+    split(line, p, "\t")
+    err(p[1], p[2])
+  }
+  # rows
+  while ((getline line < rowsf) > 0) {
+    split(line, c, "\t")
+    id = c[2]
+    if (id !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) {
+      err("plan.md line " c[1] ": bad task id \"" id "\"", "")
+      continue
+    }
+    if (id in seen) { err("task id " id " appears twice", id); continue }
+    if (id ~ /^r[0-9]+$/) err("task id " id " is reserved for fixer runs (r<n>)", id)
+    seen[id] = 1; order[++ntask] = id
+    mile[id] = c[3]; scell[id] = c[4]; acell[id] = c[5]; wcell[id] = c[6]
+    weight[id] = c[7]; vcell[id] = c[8]
+  }
+  # per-row checks
+  for (t = 1; t <= ntask; t++) {
+    id = order[t]
+    if (empty(mile[id])) err(id ": empty milestone", id)
+    if (weight[id] != "heavy" && weight[id] != "light") err(id ": weight must be heavy or light, not \"" weight[id] "\"", id)
+    if (empty(vcell[id])) err(id ": empty verify", id)
+    e = parse_writes(id, wcell[id])
+    if (e != "") err(id ": writes " e, id)
+    for (k = 1; k <= nw[id]; k++) {
+      fb = forbidden(wl[id, k])
+      if (fb != "") err(id ": writes " wl[id, k] " covers " fb " (only the orchestrator and planner edit it)", id)
+    }
+    # scenarios
+    if (!empty(scell[id])) {
+      n = split(scell[id], a, ",")
+      for (i = 1; i <= n; i++) {
+        s = trim(a[i]); if (s == "") continue
+        covered[s] = 1
+        if (has_spec && !(s in scen)) err(id ": scenario " s " is not in SPEC.md", id)
+      }
+    }
+    # after
+    nd[id] = 0; ne[id] = 0
+    if (!empty(acell[id])) {
+      n = split(acell[id], a, ",")
+      for (i = 1; i <= n; i++) {
+        s = trim(a[i]); if (s == "") continue
+        if (s ~ /^(user|deploy):./) {
+          ev[id, ++ne[id]] = s
+          if (s ~ /^user:S[0-9]+$/) covered[substr(s, 6)] = 1
+        } else {
+          dep[id, ++nd[id]] = s
+        }
+      }
+    }
+  }
+  # missing after ids
+  for (t = 1; t <= ntask; t++) {
+    id = order[t]
+    for (i = 1; i <= nd[id]; i++)
+      if (!(dep[id, i] in seen)) err(id ": after names " dep[id, i] ", which is not in the table", id)
+  }
+  # reachability: reach[a, b] = a comes (transitively) before b
+  for (t = 1; t <= ntask; t++) {
+    x = order[t]
+    sp = 0; delete vis
+    for (i = 1; i <= nd[x]; i++) stk[++sp] = dep[x, i]
+    while (sp > 0) {
+      y = stk[sp--]
+      if (!(y in seen) || (y in vis)) continue
+      vis[y] = 1; reach[y, x] = 1
+      for (i = 1; i <= nd[y]; i++) stk[++sp] = dep[y, i]
+    }
+  }
+  # cycles, one error per strongly connected group
+  for (t = 1; t <= ntask; t++) {
+    x = order[t]
+    if (!((x, x) in reach) || (x in incyc)) continue
+    members = ""
+    for (u = 1; u <= ntask; u++) {
+      y = order[u]
+      if (((x, y) in reach) && ((y, x) in reach)) { incyc[y] = 1; members = members " " y }
+    }
+    err("cycle in after:" members, members)
+  }
+  # coverage
+  if (has_spec)
+    for (i = 1; i <= nscen; i++)
+      if (!(scenorder[i] in covered)) err("scenario " scenorder[i] " is covered by no row (scenarios or a user:" scenorder[i] " event)", "")
+  # overlaps between tasks that could run together
+  for (t = 1; t <= ntask; t++) for (u = t + 1; u <= ntask; u++) {
+    x = order[t]; y = order[u]
+    if (((x, y) in reach) || ((y, x) in reach)) continue
+    hit = ""
+    for (i = 1; i <= nw[x] && hit == ""; i++)
+      for (j = 1; j <= nw[y] && hit == ""; j++)
+        if (overlaps(wl[x, i], wl[y, j])) hit = wl[x, i] " vs " wl[y, j]
+    if (hit != "") err(x " and " y ": write-sets overlap (" hit ") with no after edge between them", x " " y)
+  }
+
+  if (mode == "check") {
+    for (i = 1; i <= nerr; i++) print "error: " errors[i]
+    if (nerr == 0) printf "ok: %d tasks, %d scenarios\n", ntask, nscen
+    exit
+  }
+
+  # ---- state ----
+  while ((getline line < branchErrf) > 0) err(line, "")
+  while ((getline line < statef) > 0) {
+    line = trim(line)
+    nf = split(line, f, /[ \t]+/)
+    kind = f[1]
+    if (kind == "event") {
+      if (nf >= 3 && f[nf] == "done") {
+        name = f[2]
+        for (i = 3; i < nf; i++) name = name " " f[i]
+        events[name] = 1
+      }
+      continue
+    }
+    if (kind != "running" && kind != "merged" && kind != "abandoned") continue
+    id = f[2]; if (id == "") continue
+    if (!(id in stseen)) { stseen[id] = 1; storder[++nst] = id }
+    last[id] = kind
+    if (kind == "running") {
+      for (i = 3; i < nf; i++) if (f[i] == "writes") rw[id] = f[i + 1]
+      if (f[3] != "pid" && f[3] != "writes" && f[3] != "findings") failrun[id] = 0   # second form: the spawn returned
+    } else if (kind == "abandoned") {
+      nab[id]++
+      for (i = 3; i < nf; i++) if (f[i] == "wip") wip[id] = f[i + 1]
+      # failed spawn: no worktree on the line
+      fs = (nf < 3 || f[3] == "-" || f[3] == "none" || f[3] == "wip")
+      failrun[id] = fs ? failrun[id] + 1 : 0
+    } else {
+      failrun[id] = 0
+    }
+  }
+  while ((getline line < mergedf) > 0) {
+    split(line, p, " ")
+    if (p[2] == "ok") mok[p[1]] = 1
+    else if (p[1] in seen) err("merged line for " p[1] ": sha " p[3] " is not in the feature branch", p[1])
+  }
+
+  # running holders: table tasks use the table write-set, others their writes field
+  nrun = 0; heavy = 0; runlist = ""; mlist = ""
+  for (s = 1; s <= nst; s++) {
+    id = storder[s]
+    if (last[id] != "running") continue
+    nrun++; runlist = runlist " " id
+    if (id in seen) {
+      if (weight[id] == "heavy") heavy++
+      for (k = 1; k <= nw[id]; k++) hold[++nh] = wl[id, k] SUBSEP id
+    } else if (id in rw) {
+      n = split(rw[id], a, ",")
+      for (i = 1; i <= n; i++) {
+        w = trim(a[i]); while (substr(w, 1, 2) == "./") w = substr(w, 3)
+        if (w != "") hold[++nh] = w SUBSEP id
+      }
+    }
+  }
+  for (t = 1; t <= ntask; t++) if (order[t] in mok) { mlist = mlist " " order[t]; nmerged++ }
+
+  free = cap - nrun; if (free < 0) free = 0
+  started = 0
+  for (t = 1; t <= ntask; t++) {
+    id = order[t]
+    st = (id in last) ? last[id] : "none"
+    if (st == "running") continue
+    if (st == "merged" && (id in mok)) continue
+    if (id in bad) { waiting[id] = "validation error (above)"; worder[++nwait] = id; continue }
+    why = ""
+    if (failrun[id] >= 2) why = "spawn failed twice"
+    deps = ""
+    for (i = 1; i <= nd[id]; i++) if (!(dep[id, i] in mok)) deps = deps (deps == "" ? "" : ", ") dep[id, i]
+    if (deps != "") why = why (why == "" ? "" : "; ") "after " deps " (not merged)"
+    evs = ""
+    for (i = 1; i <= ne[id]; i++) if (!(ev[id, i] in events)) evs = evs (evs == "" ? "" : ", ") ev[id, i]
+    if (evs != "") why = why (why == "" ? "" : "; ") "waiting on event " evs
+    ov = ""
+    for (h = 1; h <= nh && ov == ""; h++) {
+      split(hold[h], hp, SUBSEP)
+      for (k = 1; k <= nw[id]; k++)
+        if (overlaps(wl[id, k], hp[1])) { ov = hp[2] " (" wl[id, k] " vs " hp[1] ")"; break }
+    }
+    if (ov != "") why = why (why == "" ? "" : "; ") "write-set overlaps running " ov
+    if (why == "" && started >= free) why = "slot (no free slot)"
+    if (why != "") { waiting[id] = why; worder[++nwait] = id; continue }
+    started++
+    br = "cstack/" feature "/" id
+    if (nab[id] > 0) br = br "-" (nab[id] + 1)
+    line = "ready " id " " weight[id] " branch " br
+    if (id in wip) line = line " wip " wip[id]
+    print line
+  }
+  if (started == 0) print "ready: none"
+  for (i = 1; i <= nwait; i++) print "waiting " worder[i] ": " waiting[worder[i]]
+  print "running:" (runlist == "" ? " none" : runlist)
+  print "merged:" (mlist == "" ? " none" : mlist)
+  if (ntask > 0 && nmerged == ntask) print "done: every task in the table is merged"
+  printf "slots: %d cap, %d running, %d free\n", cap, nrun, free
+  for (i = 1; i <= nerr; i++) print "error: " errors[i]
+  print heavy > heavyf
+}
+' > "$tmp/out"
+rc=$?
+[ $rc -eq 0 ] || die "internal error (awk exit $rc)"
+
+if [ "$mode" = run ]; then
+  heavy=$(cat "$tmp/heavy" 2>/dev/null || echo 0)
+  # machine line goes after the slots line, before errors
+  awk '!/^error: /' "$tmp/out"
+  machine_line "${heavy:-0}"
+  grep '^error: ' "$tmp/out"
+else
+  cat "$tmp/out"
+fi
+
+if grep -q '^error: ' "$tmp/out"; then exit 1; fi
+exit 0

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Test stub of cstack-state: `<feature> show` prints $CSTACK_STUB_DIR/<feature>/state,
+# `<feature> path` prints the dir. Anything else fails.
+set -u
+dir=${CSTACK_STUB_DIR:?CSTACK_STUB_DIR not set}/${1:-}
+case "${2:-}" in
+  show) [ -f "$dir/state" ] || { echo "no state for ${1:-}" >&2; exit 1; }; cat "$dir/state" ;;
+  path) echo "$dir" ;;
+  *) echo "stub cstack-state: unsupported: $*" >&2; exit 2 ;;
+esac
