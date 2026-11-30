@@ -1,0 +1,19 @@
+# Feature setup
+
+Creates a feature's branch, worktree and state. make-spec runs it on spec approval; cstack:build runs it on the refactor route (no spec: skip step 4). `<name>` has passed make-spec's name check; `<top>` is `git rev-parse --show-toplevel` of the session's checkout; `<main>` is the main checkout (the first `worktree` line of `git worktree list --porcelain`); `<wt>` is `<main>/.claude/worktrees/<name>`.
+
+**Re-entry:** if `cstack-state <name> show` already has an `event feature` line, skip the name check and steps 1-3, do step 4 only if `<wt>` has no committed SPEC.md (and a draft exists), then resume at step 5.
+
+1. `git fetch origin`. If `git rev-parse -q --verify origin/HEAD` fails, run `git remote set-head origin -a` first.
+2. `git worktree add -b <name> <wt> origin/HEAD`
+3. Right away, before anything that can fail:
+   - `cstack-state <name> init`
+   - `cstack-state <name> append "event feature <name> <wt> done"`
+4. Move the draft (`<top>/<spec-folder>/SPEC.md`) to the same repo-relative path inside `<wt>`, then
+   `git -C <wt> add <spec-folder>/SPEC.md && git -C <wt> commit -m "spec: <name>" -- <spec-folder>/SPEC.md`
+5. Copy the files that match `.worktreeinclude` and are gitignored (skip if there is no `.worktreeinclude`), from `<top>`:
+   ```
+   git ls-files -z --others --ignored --exclude-from=.worktreeinclude | git check-ignore -z --stdin | rsync -a --from0 --files-from=- ./ <wt>/
+   ```
+6. Install dependencies in `<wt>` with the repo's own command (its CLAUDE.md or README, else the lockfile's tool, e.g. `pnpm install --frozen-lockfile`). If it fails, report the first error and stop; "continue <name>" resumes at step 5.
+7. `cstack-state <name> append "event spec-approved done"` (on both routes).
