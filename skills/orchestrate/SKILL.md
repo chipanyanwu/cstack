@@ -121,8 +121,8 @@ When every task of a milestone is merged, run its verification; when every miles
 verified, the review; then the end-of-run report, the user's trial, the PR, CI and the sweeps.
 Each stage, its brief and its event line are in reference.md (Stages). Write each event as it
 happens, with the full name: `cstack-state <feature> append event verified <milestone> done`,
-`event review review.md done`, `event review-fixed done`, `event user-tried done`, and for a
-`user:` or `deploy:` entry the user confirms, `event user:<what> done`. While the PR is open, run
+`event review review.md done`, `event review-fixed done`, `event user-tried done`, and for each
+entry the user confirms, `event <entry> done` (`<entry>` is `user:<what>` or `deploy:<n>`). While the PR is open, run
 `gh pr view <feature> --json state` on every user turn.
 
 ## 8. Resources are a judgement, not a rule
