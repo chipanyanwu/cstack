@@ -1,0 +1,1 @@
+After this compaction: if orchestrating, re-read the feature's state (`cstack-state <feature> show`) and orchestrate's reference.md before the next step. Skill text re-attached after a compaction keeps only its first 5,000 tokens.

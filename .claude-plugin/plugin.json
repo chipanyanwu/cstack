@@ -1,0 +1,10 @@
+{
+  "name": "cstack",
+  "version": "0.1.0",
+  "description": "An agentic workflow for Claude Code: routes each request, then specs, plans and builds features with scout, worker, fixer, gate, reviewer and verifier agents.",
+  "author": {
+    "name": "cstack contributors"
+  },
+  "license": "MIT",
+  "keywords": ["workflow", "agents", "orchestration", "spec", "plan"]
+}
