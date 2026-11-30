@@ -1,0 +1,16 @@
+{
+  "name": "cstack",
+  "owner": {
+    "name": "cstack contributors"
+  },
+  "metadata": {
+    "description": "The cstack agentic workflow plugin for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "cstack",
+      "source": "./",
+      "description": "An agentic workflow for Claude Code: routes each request, then specs, plans and builds features with subagents."
+    }
+  ]
+}

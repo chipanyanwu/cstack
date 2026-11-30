@@ -1,0 +1,1 @@
+Keep first: the spec folder path, worktree and feature branch this session works on; each task's id, status, branch and merged sha; any spec or feature file edited but not yet committed; open decisions and what the user is waiting on. Drop tool output and file contents.

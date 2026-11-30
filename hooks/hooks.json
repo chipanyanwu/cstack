@@ -1,0 +1,7 @@
+{"hooks":{
+  "SessionStart":[
+    {"matcher":"startup|resume|clear","hooks":[{"type":"command","command":"cat \"${CLAUDE_PLUGIN_ROOT}/hooks/core.md\"; \"${CLAUDE_PLUGIN_ROOT}/bin/cstack-doctor\" --hook; cd \"$CLAUDE_PROJECT_DIR\" && \"${CLAUDE_PLUGIN_ROOT}/bin/cstack-state\" --status"}]},
+    {"matcher":"compact","hooks":[{"type":"command","command":"cat \"${CLAUDE_PLUGIN_ROOT}/hooks/core.md\" \"${CLAUDE_PLUGIN_ROOT}/hooks/compact.md\"; \"${CLAUDE_PLUGIN_ROOT}/bin/cstack-doctor\" --hook; cd \"$CLAUDE_PROJECT_DIR\" && \"${CLAUDE_PLUGIN_ROOT}/bin/cstack-state\" --status"}]}
+  ],
+  "PreCompact":[{"hooks":[{"type":"command","command":"cat \"${CLAUDE_PLUGIN_ROOT}/hooks/precompact.md\""}]}]
+}}
