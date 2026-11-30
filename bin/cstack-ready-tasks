@@ -114,7 +114,8 @@ fi
 branch=
 if [ "$mode" = run ]; then
   command -v cstack-state >/dev/null 2>&1 || die "cstack-state not found on PATH"
-  cstack-state "$feature" show > "$tmp/state" 2> "$tmp/state-err" ||
+  # Run from the spec folder: cstack-state finds the repo from its cwd.
+  (cd "$spec" && cstack-state "$feature" show) > "$tmp/state" 2> "$tmp/state-err" ||
     die "cstack-state $feature show failed: $(head -n 1 "$tmp/state-err")"
 
   branch=$(awk '{ sub(/^[ \t]+/, "") } $1 == "event" && $2 == "feature" && $NF == "done" && NF >= 4 { b = $3 } END { print b }' "$tmp/state")
@@ -337,7 +338,12 @@ BEGIN {
     if (!(id in stseen)) { stseen[id] = 1; storder[++nst] = id }
     last[id] = kind
     if (kind == "running") {
-      for (i = 3; i < nf; i++) if (f[i] == "writes") rw[id] = f[i + 1]
+      # writes takes every field up to the next findings/pid keyword ("a/, b/" or "a/,b/")
+      for (i = 3; i < nf; i++) if (f[i] == "writes") {
+        v = ""
+        for (j = i + 1; j <= nf && f[j] != "findings" && f[j] != "pid"; j++) v = (v == "" ? f[j] : v " " f[j])
+        rw[id] = v
+      }
       if (f[3] != "pid" && f[3] != "writes" && f[3] != "findings") failrun[id] = 0   # second form: the spawn returned
     } else if (kind == "abandoned") {
       nab[id]++

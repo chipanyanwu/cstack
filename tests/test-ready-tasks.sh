@@ -216,6 +216,19 @@ state "running r1 agent-r .claude/worktrees/agent-r cstack/feat/r1,worktree-agen
 run
 expect '^waiting t1: write-set overlaps running r1 \(lib/x/ vs lib/\)$'
 expect '^ready t2 '
+t "a running r<n> writes list with spaces holds every path"
+new_repo
+plan <<'EOF2'
+t1 | m1 | S1 | - | src/z/a.ts | light | unit
+t2 | m1 | S2 | - | src/d/b.ts | light | unit
+t3 | m1 | S3 | - | app/ | light | unit
+EOF2
+state "running r1 writes src/z/, src/d/ findings 1 pid 1"
+run
+expect '^waiting t1: write-set overlaps running r1 \(src/z/a.ts vs src/z/\)$'
+expect '^waiting t2: write-set overlaps running r1 \(src/d/b.ts vs src/d/\)$'
+expect '^ready t3 '
+
 t "a merged or abandoned r<n> holds nothing"
 state "merged r1 0000000"
 run
@@ -446,6 +459,21 @@ EOF
 OUT=$("$RT" "$SPEC" nosuch 2>&1); RC=$?
 expect_rc 2
 expect 'cstack-state nosuch show failed'
+
+t "runs from outside the repo with the real cstack-state"
+new_repo
+plan <<'EOF2'
+t1 | m1 | S1,S2,S3 | - | a/ | light | unit
+EOF2
+realbin="$work/realbin"
+mkdir -p "$realbin"
+ln -s "$root/bin/cstack-state" "$realbin/cstack-state"
+(cd "$R" && PATH="$realbin:$PATH" cstack-state feat init && PATH="$realbin:$PATH" cstack-state feat append "event feature feat $R done") >/dev/null
+outside="$work/outside"
+mkdir -p "$outside"
+OUT=$(cd "$outside" && GIT_CEILING_DIRECTORIES="$work" PATH="$realbin:$PATH" "$RT" "$SPEC" feat 2>&1); RC=$?
+expect_rc 0
+expect '^ready t1 '
 
 echo "test-ready-tasks: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
