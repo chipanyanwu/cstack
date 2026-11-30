@@ -1,0 +1,108 @@
+#!/bin/bash
+# cstack-doctor: find user agents that clash with cstack's own agents.
+#
+#   cstack-doctor          report each ~/.claude/agents/<name>.md whose name matches an agent in
+#                          the plugin's agents/, and each line of ~/.claude/CLAUDE.md that tells
+#                          the session to spawn one of cstack's bare agent names (file:line).
+#                          Exits non-zero while a clashing agent file remains.
+#   cstack-doctor --fix    move each clashing file into ~/.claude/agents/.cstack-retired/
+#                          (never deletes, never overwrites a file there, never edits CLAUDE.md).
+#                          Exits non-zero while a clash remains.
+#   cstack-doctor --hook   print the one-line clash notice, or nothing. Always exits 0.
+#
+# The plugin dir is the parent of this script's bin/. Only $HOME/.claude is read.
+
+mode=report
+case ${1-} in
+  '') ;;
+  --fix) mode=fix ;;
+  --hook) mode=hook ;;
+  *) sed -n '4,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
+
+bindir=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
+plugin=${bindir%/*}
+agents_dir=$HOME/.claude/agents
+retired=$agents_dir/.cstack-retired
+claude_md=$HOME/.claude/CLAUDE.md
+
+names=()
+for f in "$plugin"/agents/*.md; do
+  [ -f "$f" ] || continue
+  n=${f##*/}
+  names+=("${n%.md}")
+done
+
+clashes=()
+if [ ${#names[@]} -gt 0 ]; then
+  for n in "${names[@]}"; do
+    if [ -e "$agents_dir/$n.md" ] || [ -L "$agents_dir/$n.md" ]; then
+      clashes+=("$n")
+    fi
+  done
+fi
+
+if [ "$mode" = hook ]; then
+  [ ${#clashes[@]} -gt 0 ] || exit 0
+  if [ ${#clashes[@]} -eq 1 ]; then
+    files="~/.claude/agents/${clashes[0]}.md"
+  else
+    joined=$(IFS=,; printf '%s' "${clashes[*]}")
+    files="~/.claude/agents/{$joined}.md"
+  fi
+  printf 'cstack: `%s` clash with cstack'"'"'s agents; ask me to retire them (`cstack-doctor --fix`). Until they are retired, always spawn the `cstack:` name.\n' "$files"
+  exit 0
+fi
+
+# Lines of ~/.claude/CLAUDE.md that name a bare cstack agent (not "cstack:<name>") together with
+# "spawn", or in backticks. Report only: a fuzzy match could cut the wrong text.
+report_claude_md() {
+  [ -f "$claude_md" ] && [ ${#names[@]} -gt 0 ] || return 0
+  local alt pat hits
+  alt=$(IFS='|'; printf '%s' "${names[*]}")
+  pat="(^|[^[:alnum:]_:-])($alt)([^[:alnum:]_-]|$)"
+  hits=$(grep -n -i -E "$pat" "$claude_md" | grep -i -E "spawn|\`($alt)\`")
+  [ -n "$hits" ] || return 0
+  echo "~/.claude/CLAUDE.md lines that tell the session to spawn a bare cstack agent name (edit them yourself to use cstack:<name>):"
+  printf '%s\n' "$hits" | while IFS= read -r h; do
+    printf '  %s:%s\n' "$claude_md" "$h"
+  done
+}
+
+if [ ${#names[@]} -eq 0 ]; then
+  echo "cstack-doctor: no agents found in $plugin/agents" >&2
+fi
+
+remaining=0
+if [ "$mode" = fix ] && [ ${#clashes[@]} -gt 0 ]; then
+  mkdir -p "$retired" || { echo "cstack-doctor: cannot create $retired" >&2; exit 1; }
+  for n in "${clashes[@]}"; do
+    src=$agents_dir/$n.md
+    dst=$retired/$n.md
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+      echo "not moved: $src ($dst already exists)"
+      remaining=$((remaining + 1))
+    elif mv -n "$src" "$dst" && [ ! -e "$src" ] && [ ! -L "$src" ]; then
+      echo "retired: $src -> $dst (restore with: mv '$dst' '$src')"
+    else
+      echo "not moved: $src (mv failed)"
+      remaining=$((remaining + 1))
+    fi
+  done
+else
+  if [ ${#clashes[@]} -gt 0 ]; then
+    for n in "${clashes[@]}"; do
+      echo "clash: $agents_dir/$n.md (cstack ships agent '$n')"
+    done
+    remaining=${#clashes[@]}
+    echo "Retire them with: cstack-doctor --fix (moves them to $retired)"
+  fi
+fi
+
+report_claude_md
+
+if [ "$remaining" -gt 0 ]; then
+  exit 1
+fi
+[ "$mode" = report ] && [ ${#clashes[@]} -eq 0 ] && echo "cstack-doctor: no clashing agents"
+exit 0
