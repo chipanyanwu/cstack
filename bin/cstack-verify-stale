@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# cstack-verify-stale: which verify-skill feature files need driving again.
+#
+#   cstack-verify-stale [<verify-skill-dir>] [--head <ref>]
+#
+# <verify-skill-dir> defaults to the one .claude/skills/verify-*/ at the top of
+# the current repo. Each feature file (<dir>/features/*.md, except README.md)
+# carries two lines, anywhere in the file:
+#   sources: <path>, <path> ...      repo-relative paths or git pathspecs
+#   verified-at: <commit>            set by the orchestrator after VERIFIED
+# The shared-paths list is every `shared-paths:` line in <dir>/features/README.md
+# or <dir>/SKILL.md. A feature is stale when `git diff <verified-at> <head>`
+# touches any of its sources or any shared path, or when it has no usable
+# verified-at or no sources line. Committed changes only; <head> defaults to HEAD.
+#
+# Output, one line per feature file, then a summary:
+#   stale features/<f>.md: <reason>
+#   fresh features/<f>.md (verified-at <sha>)
+#   stale <n> of <m>
+# Exit: 0 ok (stale or not), 2 could not run.
+
+set -u
+
+die() { echo "cstack-verify-stale: $*" >&2; exit 2; }
+usage() { echo "usage: cstack-verify-stale [<verify-skill-dir>] [--head <ref>]" >&2; exit 2; }
+
+dir=
+head=HEAD
+while [ $# -gt 0 ]; do
+  case $1 in
+    --head) [ $# -ge 2 ] || usage; head=$2; shift 2 ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) [ -z "$dir" ] || usage; dir=$1; shift ;;
+  esac
+done
+
+if [ -z "$dir" ]; then
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not a git repository"
+  found=
+  count=0
+  for d in "$top"/.claude/skills/verify-*/; do
+    [ -d "$d" ] || continue
+    count=$((count + 1)); found=${d%/}
+  done
+  [ $count -eq 0 ] && die "no verify skill (.claude/skills/verify-*/) in $top"
+  [ $count -gt 1 ] && die "several verify skills in $top/.claude/skills; name one"
+  dir=$found
+fi
+
+[ -d "$dir" ] || die "no such directory: $dir"
+[ -d "$dir/features" ] || die "no features/ in $dir"
+top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "$dir is not inside a git repository"
+git -C "$top" rev-parse -q --verify "$head^{commit}" >/dev/null 2>&1 || die "not a commit: $head"
+
+# values <key> <file...>: the paths on every `<key>:` line, one per line.
+# Accepts a leading list marker or bold, and backticks around paths.
+values() {
+  local key=$1; shift
+  awk -v key="$key" '
+  {
+    line = $0
+    sub(/^[ \t]*([-*][ \t]+)?(\*\*)?/, "", line)
+    if (substr(line, 1, length(key) + 1) != key ":") next
+    line = substr(line, length(key) + 2)
+    sub(/^(\*\*)?/, "", line)
+    gsub(/[`,]/, " ", line)
+    n = split(line, a, /[ \t]+/)
+    for (i = 1; i <= n; i++) if (a[i] != "") print a[i]
+  }' "$@" 2>/dev/null
+}
+
+shared=$(values shared-paths "$dir/features/README.md" "$dir/SKILL.md")
+
+# changed <sha> <paths...>: files changed between <sha> and $head under the paths
+changed() {
+  local sha=$1; shift
+  [ $# -gt 0 ] || return 0
+  git -C "$top" diff --name-only "$sha" "$head" -- "$@" 2>/dev/null
+}
+
+# first few names, comma-separated
+brief() {
+  awk 'NR <= 3 { s = s (NR > 1 ? ", " : "") $0 } END { if (NR > 3) s = s " (+" NR - 3 " more)"; print s }'
+}
+
+total=0
+stale=0
+for f in "$dir"/features/*.md; do
+  [ -f "$f" ] || continue
+  name=features/$(basename "$f")
+  [ "$(basename "$f")" = README.md ] && continue
+  total=$((total + 1))
+
+  at=$(values verified-at "$f" | tail -n 1)
+  sources=$(values sources "$f")
+
+  reason=
+  if [ -z "$at" ] || [ "$at" = none ] || [ "$at" = "-" ]; then
+    reason="never verified (no verified-at)"
+  elif ! sha=$(git -C "$top" rev-parse -q --verify "$at^{commit}" 2>/dev/null); then
+    reason="verified-at $at is not a commit in this repo"
+  elif [ -z "$sources" ]; then
+    reason="no sources: line"
+  else
+    # shellcheck disable=SC2086 # paths are whitespace-free tokens
+    if ! hit=$(set -f; changed "$sha" $shared); then
+      reason="git diff failed on the shared paths: $(echo $shared)"
+    elif [ -n "$hit" ]; then
+      reason="shared path changed since $at: $(printf '%s\n' "$hit" | brief)"
+    else
+      # shellcheck disable=SC2086
+      if ! hit=$(set -f; changed "$sha" $sources); then
+        reason="git diff failed on the sources: $(echo $sources)"
+      elif [ -n "$hit" ]; then
+        reason="sources changed since $at: $(printf '%s\n' "$hit" | brief)"
+      fi
+    fi
+  fi
+
+  if [ -n "$reason" ]; then
+    stale=$((stale + 1))
+    echo "stale $name: $reason"
+  else
+    echo "fresh $name (verified-at $at)"
+  fi
+done
+
+echo "stale $stale of $total"
+exit 0
