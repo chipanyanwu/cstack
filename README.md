@@ -5,7 +5,7 @@ An agentic workflow for Claude Code, packaged as a plugin. This repository is bo
 ## Install
 
 ```
-/plugin marketplace add <owner>/cstack
+/plugin marketplace add chipanyanwu/cstack
 /plugin install cstack@cstack
 ```
 
