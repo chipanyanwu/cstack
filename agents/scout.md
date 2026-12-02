@@ -35,6 +35,8 @@ the working tree.
 - **Investigate, measure, find:** run read-only commands and measurements only (start long ones
   with `run_in_background`). Report numbers with the command that produced them. Separate what
   you found from what you ruled out.
+  Wait on its completion notice, never a `sleep N` timer (a Bash call's limit is `timeout`, not
+  `timeout_ms`; a command that outruns it keeps running in the background).
 
 ## Writing files
 

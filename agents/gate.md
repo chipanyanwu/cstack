@@ -17,8 +17,13 @@ and you edit and commit nothing in the spec folder.
   except the squash rule in the post-merge sweep.
 - A locked worktree (`locked` in `git worktree list --porcelain`) is skipped and reported, never
   unlocked.
-- Start long runs with `run_in_background` and wait for the notice. Never run two long runs at
-  once. Logs go outside every worktree.
+- Never run two long runs at once. Logs go outside every worktree.
+- **Waiting.** Wait on a long command's completion notice (start it with `run_in_background`),
+  or on Monitor with an until-loop over a condition (`until grep -q '^done' <log>; do sleep 2; done`).
+  Never pass time with a `sleep N` command of its own. A Bash call stops waiting after 2 minutes
+  unless you set `timeout` (milliseconds; there is no `timeout_ms`), and a command that outruns it
+  goes on running in the background. Before you report, stop every background command and Monitor
+  you started that is still running (TaskStop).
 
 ## Checks
 

@@ -45,6 +45,12 @@ your context) and the repository.
 - Anything a user of the product would notice that the findings don't decide: don't decide it;
   report it.
 - Run lint, types and the tests for what you touched, not full or browser suites (CI runs those).
+- **Waiting.** Wait on a long command's completion notice (start it with `run_in_background`),
+  or on Monitor with an until-loop over a condition (`until grep -q '^done' <log>; do sleep 2; done`).
+  Never pass time with a `sleep N` command of its own. A Bash call stops waiting after 2 minutes
+  unless you set `timeout` (milliseconds; there is no `timeout_ms`), and a command that outruns it
+  goes on running in the background. Before you report, stop every background command and Monitor
+  you started that is still running (TaskStop).
 - You stop at 80 turns without warning. Commit each fix as it passes; if you won't finish, stop
   at a clean point, commit what works with a subject starting `wip:` if it doesn't pass yet, and
   say what is left.

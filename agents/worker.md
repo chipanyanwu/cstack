@@ -52,8 +52,13 @@ brief, the repository's `CLAUDE.md` (already in your context) and the repository
 - Anything a user of the product would notice that the brief doesn't decide, money, legal
   questions or a change of scope: don't decide it. Commit what works and stop with ISSUES, stating
   the question.
-- Start long commands with `run_in_background` and wait for the notice. Never run two long test
-  runs at once; follow the repository's rules for heavy runs.
+- Never run two long test runs at once; follow the repository's rules for heavy runs.
+- **Waiting.** Wait on a long command's completion notice (start it with `run_in_background`),
+  or on Monitor with an until-loop over a condition (`until grep -q '^done' <log>; do sleep 2; done`).
+  Never pass time with a `sleep N` command of its own. A Bash call stops waiting after 2 minutes
+  unless you set `timeout` (milliseconds; there is no `timeout_ms`), and a command that outruns it
+  goes on running in the background. Before you report, stop every background command and Monitor
+  you started that is still running (TaskStop).
 
 ## Turn budget
 
