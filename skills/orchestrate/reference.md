@@ -129,7 +129,9 @@ Handoff into `<spec>/todo.md` (outcome, open `later` lines, gate's leftovers) an
 pushes and runs `gh pr create`. No line records the PR: `gh pr view <feature> --json number,state`
 is the truth.
 
-**CI,** once the PR is open: gate watches it. Each failure, and `mergeable` CONFLICTING, goes to a
+**CI,** once the PR is open: gate watches it and reports at the first failed job, listing what
+is still pending. Start the fixer at once; when gate has merged and pushed it, ask gate to watch
+the new run. Each failure, and `mergeable` CONFLICTING, goes to a
 fixer `r<n>` (CONFLICTING: "merge origin/HEAD and fix"), merged by gate, which then pushes. A
 push rejected because the remote moved: gate merges `origin/<feature>` itself; if that conflicts
 or fails, commit pending spec edits and run a "merge origin/<feature> and fix" `r<n>`. While one is
