@@ -42,6 +42,8 @@ The spec folder is `specs/<name>/` unless the repo's CLAUDE.md or a README in it
 
 ## 4. Gate
 
+For a spec with visible UI changes, agree mockups or boards with the user before approval, and link them in the spec.
+
 Show the user the file path and a five-line summary. Revise until they approve. Nothing below runs before approval. If the session ends here, the untracked draft is what "continue <name>" resumes from: restate it and ask for approval again.
 
 ## 5. On approval

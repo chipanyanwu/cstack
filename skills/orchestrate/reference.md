@@ -13,7 +13,7 @@ need no commit: the state is outside every worktree.
 |---|---|
 | `running <id> [writes <prefixes>] [findings <n,...>] pid <pid>` | before spawning; `writes` and `findings` only on `r<n>` |
 | `running <id> <agent-id> <agent-worktree> <branch>,worktree-agent-<agent-id> pid <pid>` | from the spawn's result |
-| `merged <id> <sha>` | only when gate reports pass; the sha is gate's merge commit |
+| `merged <id> <sha>` | when gate reports pass (the sha is gate's merge commit), or for a small fix you committed yourself in `<wt>` (SKILL.md rule 4a; id `r<n>`, the sha your commit) |
 | `abandoned <id> <worktree> <branches> [wip <sha>]` | no attempt is running: BLOCKED (with its wip), stopped as moot (its row removed in the same edit), a failed spawn (worktree `-`), a turn-limit stop that can't be resumed, or a session that ended with it running |
 | `event <name> done` | `feature <branch> <worktree>`, `spec-approved`, `plan-approved`, `verified <milestone>`, `review <file>`, `review-fixed`, `user-tried`, `dropped`, and each `user:<what>` or `deploy:<PR>` the table names, when the user confirms |
 | `later L<n> <text>` / `later-done L<n>` | a parked request outside the feature, and its close |
@@ -50,6 +50,9 @@ short reply; anything long goes in a file whose path the reply gives.
   merged (running or not started), except this one.
 - Read: the plan's section for this task and the code-map entries for its writes (line ranges).
 - Done: the row's `verify` passes; commit on the branch; reply in the worker's format.
+- UI task whose spec or brief links a mockup or board: before PASS, screenshot the running screen
+  next to the board (the project's verify skill or any screenshot tool), fix the differences, and
+  give the screenshot path in the report.
 
 **Continuation** (a ready line with `wip <sha>`, or an abandoned task with no wip): the worker
 brief, plus: "create a new branch `<branch>` from `<wip sha>`, merge `<feature>` into it, then
@@ -69,8 +72,9 @@ spec folder or `features/` file), then the brief: the findings verbatim (or the 
 the verifier saw, or the CI job's first error), base (the feature tip, or the newest wip of its
 `abandoned` lines for a continuation, with the merge and old-worktree lines as above), branch
 `cstack/<feature>/r<n>`, write-set, files to read. A merge-fix names what to merge:
-"merge origin/<feature> and fix" or "merge origin/HEAD and fix". One fixer per area (UI, API,
-core, tests, or the repo's areas); disjoint write-sets run together. Then the second `running`
+"merge origin/<feature> and fix" or "merge origin/HEAD and fix". Collect all findings of a pass first, fix
+the small ones yourself (SKILL.md rule 4a), then send one fixer per area (UI, API, core, tests,
+or the repo's areas) in one batch; disjoint write-sets run together. Then the second `running`
 line, and gate merges it like a task.
 
 **Gate** (`cstack:gate`): feature, `<wt>`, and the request:
@@ -83,7 +87,8 @@ line, and gate merges it like a task.
 ranges), `<wt>`, the verify skill (`.claude/skills/verify-<app>/`).
 
 **Reviewer** (`cstack:reviewer`): feature, `<spec>`, the diff range `origin/HEAD...<feature>`,
-report file `review.md`.
+report file `review.md`. After a mid-build spec change, a later review names only the delta:
+the diff range `<last reviewed sha>...<feature>` (and a new report file name).
 
 ## Replanning
 
@@ -102,21 +107,26 @@ ready-tasks run validates it.
 
 ## Stages
 
-**Milestone verification,** when every task of the milestone is merged:
+**Milestone verification,** when every task of the milestone is merged. It is light: the verifier
+drives only that milestone's scenarios; the full adversarial review comes once, before the PR.
 1. Spawn the verifier. If the project has no verify skill and no task creates one, the tests are
    the check: append `event verified <milestone> done` and say so.
-2. NOT VERIFIED: a fixer `r<n>` for that scenario; after its merge, the verifier drives that
-   scenario again. A verify-stage `r<n>` that was abandoned is continued from its wip by a fresh
+2. NOT VERIFIED: collect every NOT VERIFIED scenario of the run, fix the small ones yourself
+   (rule 4a), and send one fixer `r<n>` per area for the rest; after the merges, the verifier
+   drives those scenarios again. A verify-stage `r<n>` that was abandoned is continued from its wip by a fresh
    fixer before the verifier runs again.
 3. INCONCLUSIVE ("needs the user"): ask the user to check it or accept it.
 4. On VERIFIED (or once the user accepts what isn't): set `verified-at: <commit the verifier
    named>` in each feature file it reported VERIFIED, commit those files (rule 4), then append
    `event verified <milestone> done`.
 
-**Review,** once every milestone is verified: one reviewer for the whole PR. When its reply
+**Review,** once every milestone is verified and just before the PR: one reviewer for the whole PR.
+It runs once. When the spec changes mid-build, re-verify only the changed scenarios and review
+only the delta since the last review (the reviewer brief names that diff range), not the whole
+cycle again. When its reply
 arrives, append `event review review.md done` and read the findings
-(`$(cstack-state <feature> path)/review.md`). Proven findings go to fixers as `r<n>` runs, one
-per area. Inference findings don't block; list them in the report. After every `r<n>` is merged,
+(`$(cstack-state <feature> path)/review.md`). Proven findings are collected, small ones fixed by you (rule 4a), the rest go to
+fixers as `r<n>` runs, one per area, sent together. Inference findings don't block; list them in the report. After every fix is merged,
 the verifier drives the scenarios they touched again; when those pass, append
 `event review-fixed done` (at once if nothing was proven).
 

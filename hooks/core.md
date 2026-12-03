@@ -12,4 +12,4 @@ Agents.
 - One worker per task. Its next task goes to a fresh worker.
 - A brief names the files and line ranges to read and what done looks like, and asks for a short reply. Anything long goes in a file whose path the reply gives.
 - An open-ended brief (find, hunt, measure, investigate) ends with: "Stop at 60 turns. Write what you found, what you ruled out and the next experiment to <file>, and reply with its path."
-- While orchestrating a plan, this session runs no tests, builds or merges. It delegates them.
+- While orchestrating a plan, this session runs no heavy suites (e2e, integration, builds) and no merges. It delegates them. Exception, the small-fix lane: a finding of a few lines in one area, with no new behavior to try and no schema change, it fixes directly in the feature worktree (unit tests and types for what it touched, one commit, a `merged r<n> <sha>` line), only when no merge is in progress and no running task's write-set covers the files. Anything larger goes to a fixer.
