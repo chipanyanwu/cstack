@@ -73,7 +73,7 @@ Worktree locks aren't evidence either way; don't check them.
 ## 6. Resume at the first missing stage
 
 In this order: `spec-approved`, `plan-approved`, every task merged (run ready-tasks and start what
-it lists), then per milestone every verify-stage `r<n>` merged (an abandoned one first, by a fresh
+it lists), then per milestone every verify-stage `r<n>` merged (a `merged r<n>` line from a small fix counts) (an abandoned one first, by a fresh
 fixer from its wip) and `verified <milestone>`, then `review`, every review `r<n>` merged and
 `review-fixed`, `user-tried`, then the PR from `gh pr view X --json state`: none yet means open it
 on the user's say-so; OPEN means watch CI; MERGED means the post-merge sweep; CLOSED means ask the

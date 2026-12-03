@@ -6,9 +6,9 @@ description: "Run an approved cstack plan to the pull request: start ready tasks
 # Orchestrate
 
 **You coordinate the build of one approved plan. Agents do the work; you keep the state, start
-what is ready, and report.** You run no tests, builds or merges: `cstack:gate` merges and runs
-checks, workers and fixers build. You run `cstack-ready-tasks`, `cstack-state`, `git status`,
-`git log` and `gh pr view` yourself.
+what is ready, and report.** You run no heavy suites (e2e, integration, builds) and no merges: `cstack:gate` merges and
+runs checks, workers and fixers build. You run `cstack-ready-tasks`, `cstack-state`,
+`git status`, `git log` and `gh pr view` yourself, and fix small findings yourself (rule 4a).
 
 Read on demand:
 - `${CLAUDE_PLUGIN_ROOT}/skills/orchestrate/reference.md`: state lines, brief templates, the
@@ -96,6 +96,21 @@ Ids `r<n>` belong to review, verify and CI fix runs only; never give one to a ta
 - While the user is trying the feature (for example a dev server running from it), merges wait
   until they say the trial is over.
 
+## 4a. Small fixes: the one thing you edit code for
+
+A finding is small when it is a few lines in one area, needs no new behavior to try and touches
+no schema. Fix it directly in `<wt>` instead of sending a fixer, a worktree and a gate round trip,
+only when both hold: no gate merge is in progress (`MERGE_HEAD` absent) and no running task's
+write-set (table row or `r<n>` `writes`) covers the files. Then:
+1. Edit, run the unit tests and types for what you touched (never e2e, integration or builds),
+   and commit with the usual trailers.
+2. `cstack-state <feature> append merged r<n> <sha>` (`r<n>` as in reference.md; the sha is your
+   commit).
+3. Say what you fixed in one line in your next report.
+
+If either condition fails, or the fix grows past that size, it goes to a fixer and gate. A
+finding the unit tests or types reject after your edit also goes to a fixer.
+
 ## 5. Who decides a replan
 
 Does the change add, change or drop a SPEC.md scenario or non-goal, change anything a user of
@@ -117,9 +132,11 @@ not yet started, message running tasks it affects, and append `replan <what> <wh
 
 ## 7. Stages after the tasks
 
-When every task of a milestone is merged, run its verification; when every milestone is
-verified, the review; then the end-of-run report, the user's trial, the PR, CI and the sweeps.
-Each stage, its brief and its event line are in reference.md (Stages). Write each event as it
+When every task of a milestone is merged, run its light verification (only that milestone's
+scenarios); when every milestone is verified, the one full review; then the end-of-run report, the user's trial, the PR, CI and the sweeps.
+Findings from one verify or review pass are collected first, then sent out once: small ones
+through rule 4a, the rest one fixer per area (non-overlapping write-sets, in parallel), never one
+by one as they arrive. Each stage, its brief and its event line are in reference.md (Stages). Write each event as it
 happens, with the full name: `cstack-state <feature> append event verified <milestone> done`,
 `event review review.md done`, `event review-fixed done`, `event user-tried done`, and for each
 entry the user confirms, `event <entry> done` (`<entry>` is `user:<what>` or `deploy:<n>`). While the PR is open, run
