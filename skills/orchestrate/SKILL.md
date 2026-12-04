@@ -93,8 +93,8 @@ Ids `r<n>` belong to review, verify and CI fix runs only; never give one to a ta
 - **Fail:** the task stays `running` and keeps its write-set. Spawn `cstack:fixer` in the task's
   worktree and branch with gate's failures, then ask gate again.
 - **Gate reports a MERGE_HEAD it didn't start:** run continuing.md's stale-merge step now.
-- While the user is trying the feature (for example a dev server running from it), merges wait
-  until they say the trial is over.
+- Merges don't wait for the user's trial. Work the user asked for or approved merges as soon as
+  it passes, even while they are trying the feature; never ask them before merging it.
 
 ## 5. Who decides a replan
 
