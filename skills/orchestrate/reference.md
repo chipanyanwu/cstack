@@ -42,6 +42,10 @@ need no commit: the state is outside every worktree.
 Every brief names the files and line ranges to read and what done looks like, and asks for a
 short reply; anything long goes in a file whose path the reply gives.
 
+A brief asks for no more checking than the task's `verify`: no "run it twice", no wider suite,
+no extra browser run. The full suites run in CI. A worker that wrote browser tests runs that
+one file, once, as its `verify` says.
+
 **Worker** (`cstack:worker`):
 - Feature `<feature>`, feature branch `<feature>`, task `<id>`: its row of the table, and the
   SPEC.md scenarios it covers (`### S<n>` sections by line range).
@@ -65,6 +69,10 @@ in it), and carry over what fits."
 
 **Fixer after a failed gate** (`cstack:fixer`): gate's failures (first error of each), the task's
 worktree and branch (from its second `running` line), its write-set; no new state line.
+
+Fixer briefs (both kinds) never ask for a browser run: the check is lint, types and the unit
+tests for the files the fix touched. A finding in a browser test is fixed and left to CI, or to
+the gate's merge checks if the plan names them.
 
 **Fixer `r<n>`** (review findings, a NOT VERIFIED scenario, a CI failure, a merge-fix): append
 `running r<n> writes <prefixes> findings <n,...> pid <pid>` first (check the write-set covers no

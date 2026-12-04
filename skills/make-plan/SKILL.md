@@ -34,10 +34,10 @@ Write `<spec-folder>/plan.md` with:
 ```
 id | milestone | scenarios | after | writes | weight | verify
 ---|---|---|---|---|---|---
-t1 | M1 | - | - | src/types/order.ts, package.json | light | pnpm tsc --noEmit
-t2 | M1 | S1, S2 | t1 | src/api/orders/ | light | pnpm test src/api/orders
-t3 | M1 | S3 | t1, user:S3 | src/ui/OrderList.tsx, src/ui/order-list/ | heavy | pnpm test:e2e order-list
-t4 | M2 | S4 | t2, deploy:12 | src/jobs/ | light | pnpm test src/jobs
+t1 | M1 | - | - | src/types/order.ts, package.json | light | pnpm lint && pnpm tsc --noEmit
+t2 | M1 | S1, S2 | t1 | src/api/orders/ | light | pnpm lint && pnpm tsc --noEmit && pnpm test src/api/orders
+t3 | M1 | S3 | t1, user:S3 | src/ui/OrderList.tsx, src/ui/order-list/, e2e/order-list.spec.ts | heavy | pnpm lint && pnpm tsc --noEmit && pnpm test src/ui/order-list && pnpm exec playwright test e2e/order-list.spec.ts
+t4 | M2 | S4 | t2, deploy:12 | src/jobs/ | light | pnpm lint && pnpm tsc --noEmit && pnpm test src/jobs
 ```
 ````
 
@@ -48,7 +48,7 @@ Table rules:
 - `after`: comma-separated task ids, `user:<what>` and `deploy:<PR>` events written in full (`user:S3`, `user:recheck-toasts`, `deploy:12`), or `-`. A scenario checked by the user gets `user:S<n>`. Add an edge whenever a task uses something another task changes (a type, endpoint, schema, exported name), not only when write-sets overlap.
 - `writes`: comma-separated repo-relative path prefixes from the code map (a directory ends in `/`), no prose, no spaces inside a path. Two write-sets overlap when one is a plain prefix of the other; overlapping tasks need an edge between them or must be one task. No prefix may cover the spec folder or anything under `.claude/skills/verify-*/features/`.
 - `weight`: `heavy` if the task's own check runs a build, e2e or browser tests, a database or the app; otherwise `light`.
-- `verify`: the command or check that proves the task, never empty. No `|` in any cell.
+- `verify`: the command or check that proves the task, never empty. No `|` in any cell. It is lint, types and the unit tests for what the task touches, nothing wider: the full suites run in CI. A task that writes browser (e2e) tests also runs the test file it wrote, once, by its path; tests that were written but never run are usually broken. No other task's check runs browser tests, a wider suite, or anything twice.
 - Hub files get their own early task that the others come after, instead of several tasks touching them.
 
 ## 4. Verification
