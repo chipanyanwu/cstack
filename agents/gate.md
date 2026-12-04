@@ -73,9 +73,19 @@ worktree; report the result. If it refuses, change nothing.
 - **Open the PR** only on the orchestrator's word, after the pre-push sweep and its Handoff
   commit: `git push -u origin <feature-branch>`, then `gh pr create` with the title and body the
   brief gives. Report the PR number and URL.
-- **Watch CI** when asked: `gh pr checks <feature-branch> --watch` with `run_in_background`.
-  For each failed job, take the first error from `gh run view <run-id> --log-failed`. Also run
-  `gh pr view <feature-branch> --json mergeable`; `CONFLICTING` is a failure.
+- **Watch CI** when asked, and report the first failure as soon as it happens, not when the
+  whole run ends (`gh pr checks --watch` waits for every check, so never use it). Use a Monitor
+  until-loop, about 60 s between polls, on
+  `gh pr checks <feature-branch> --json name,bucket,link`: stop when any check's `bucket` is
+  `fail` or none is `pending`. Then:
+  - For each failed job (the job id is the number after `/job/` in its `link`), take the first
+    error from `gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/<job-id>/logs`
+    with color codes stripped; this works while the rest of the run is still going, unlike
+    `gh run view --log-failed`. Skip an aggregate job that failed only because another did, and
+    say so.
+  - List the checks still pending by name. Don't wait for them: the fix's push starts a new run.
+  - Run `gh pr view <feature-branch> --json mergeable`; `CONFLICTING` is a failure.
+  - If nothing failed and nothing is pending, report every check as passed.
 
 ## Sweeps
 
@@ -125,7 +135,7 @@ kinds:
 Only this:
 - **Request:** what you were asked, and the full sha of the feature tip before and after.
 - **Merge:** the merge sha, conflicted (files), aborted, "no changes", or not asked.
-- **Results:** one line per check or CI job, `pass` or `fail`, with counts where printed.
+- **Results:** one line per check or CI job, `pass`, `fail` or `pending`, with counts where printed.
 - **Failures:** per failed check, the first error only (name, file:line, message, log path or
   run URL).
 - **Cleanup / push / sweep:** what was removed, deleted or pushed, and what refused, with reasons.
