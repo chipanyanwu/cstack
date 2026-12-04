@@ -39,6 +39,7 @@ A table of every outside service the app talks to: `service | used for | mode | 
 - **Drive:** the harness, with stable handles from this repo (ARIA roles and names, data attributes, route paths, prompt strings). Point to `features/` for journeys; their format is `${CLAUDE_PLUGIN_ROOT}/skills/create-verification/feature-file.md`.
 - **Evidence:** screenshots, transcripts, response bodies, side effects (rows written, files created) for each step that proves something. Under cstack it goes only to `$(cstack-state <feature> path)/evidence/<milestone>/`; otherwise to a directory outside the repo the run names. Exercise the real user path, never test-only setters.
 - **Cleanup:** stop and remove only what this run started (record pids, ports, dirs at launch). Never kill by process name. Evidence survives cleanup.
+- **Shared locks:** if `launch` takes a lock the repo shares between worktrees (a heavy-run lock, a port, a test database), the instance must not hold it while idle: it runs its own cleanup after about 10 minutes with no command (each command resets the timer), so a forgotten instance frees the lock. A lock records its holder (pid, command, working directory, start time), and whatever waits on it prints the holder and how long it has waited, at the start and every few minutes. A holder whose process is gone is stale: the waiter says so and takes the lock.
 
 ## 4. Seed features (only when not in a cstack task)
 

@@ -78,6 +78,12 @@ Ids `r<n>` belong to review, verify and CI fix runs only; never give one to a ta
   names the next `-<n>`).
 - **Turn-limit stop:** resume the same agent with SendMessage to finish; the line stays
   `running`. If it can't be resumed, append `abandoned <id> <worktree> <branches> [wip <tip>]`.
+- **Waiting on a shared resource** (a progress line or report naming a lock, port or database):
+  find the holder at once (the lock's pid file, then the process's command and working
+  directory). If it is yours (a harness or server this session started), stop it now through its
+  own cleanup. If it belongs to another running agent, tell the waiting agent it is legitimate.
+  If its process is gone or it belongs to nothing running, tell the user in one line what it is
+  and ask before removing it.
 
 ## 4. One gate at a time per feature branch
 
@@ -144,7 +150,9 @@ entry the user confirms, `event <entry> done` (`<entry>` is `user:<what>` or `de
 
 ## 8. Resources are a judgement, not a rule
 
-Read the `machine:` line before starting tasks. If the machine looks busy (load near or above
+Anything this session starts for itself (a verify harness for screenshots, a server) counts as a
+heavy job while it runs and is stopped, through its own cleanup, in the same turn its job is
+done; never leave one running across turns. Read the `machine:` line before starting tasks. If the machine looks busy (load near or above
 the core count, swap nearly full) or a heavy task is running, you may start fewer than the free
 slots, preferring light tasks; say so in one line. Never pause or kill a running task over
 resources. If the user says the machine is struggling, start nothing new until running tasks

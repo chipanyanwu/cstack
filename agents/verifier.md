@@ -21,6 +21,11 @@ Do all of it in this one run; start long-running processes with `run_in_backgrou
   unless you set `timeout` (milliseconds; there is no `timeout_ms`), and a command that outruns it
   goes on running in the background. Before you report, stop every background command and Monitor
   you started that is still running (TaskStop).
+- **Shared resources.** A wait on something shared with other worktrees (a lock, a port, a
+  database) that passes about 5 minutes is reported, never waited out in silence: name what you
+  are waiting on, who holds it (the lock's pid file, then that process's command and working
+  directory) and since when, in your progress and, if it doesn't clear, as BLOCKED. Never remove
+  or kill another run's lock or process yourself.
 
 1. **Commit:** record `git -C <feature worktree> rev-parse HEAD`. That is the commit you verify;
    if the worktree has uncommitted changes, say so.
