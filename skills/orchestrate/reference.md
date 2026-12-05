@@ -74,7 +74,7 @@ Fixer briefs (both kinds) never ask for a browser run: the check is lint, types 
 tests for the files the fix touched. A finding in a browser test is fixed and left to CI, or to
 the gate's merge checks if the plan names them.
 
-**Fixer `r<n>`** (review findings, a NOT VERIFIED scenario, a CI failure, a merge-fix): append
+**Fixer `r<n>`** (review findings, a NOT VERIFIED scenario, a CI failure, a merge-fix; a trial-feedback part uses the same steps with `cstack:worker` and the part as its task): append
 `running r<n> writes <prefixes> findings <n,...> pid <pid>` first (check the write-set covers no
 spec folder or `features/` file), then the brief: the findings verbatim (or the scenario and what
 the verifier saw, or the CI job's first error), base (the feature tip, or the newest wip of its
