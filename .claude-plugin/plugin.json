@@ -1,6 +1,6 @@
 {
   "name": "cstack",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "An agentic workflow for Claude Code: routes each request, then specs, plans and builds features with scout, worker, fixer, gate, reviewer and verifier agents.",
   "author": {
     "name": "cstack contributors"

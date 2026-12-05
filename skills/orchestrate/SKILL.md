@@ -64,7 +64,8 @@ Its output:
    `running <id> <agent-id> .claude/worktrees/agent-<agent-id> <branch>,worktree-agent-<agent-id> pid <pid>`.
 4. If the spawn fails, append `abandoned <id> - <branch>` (worktree `-`) and go on.
 
-Ids `r<n>` belong to review, verify and CI fix runs only; never give one to a table row.
+Ids `r<n>` belong to review, verify and CI fix runs and to trial-feedback runs only; never give
+one to a table row.
 
 ## 3. Handle each report as it arrives
 
@@ -104,9 +105,10 @@ Ids `r<n>` belong to review, verify and CI fix runs only; never give one to a ta
 
 ## 4a. Small fixes: the one thing you edit code for
 
-A finding is small when it is a few lines in one area, needs no new behavior to try and touches
-no schema. Fix it directly in `<wt>` instead of sending a fixer, a worktree and a gate round trip,
-only when both hold: no gate merge is in progress (`MERGE_HEAD` absent) and no running task's
+This lane is only for findings from verify, review, gate or CI; never for a request from the
+user, however small (see Requests during the build). A finding is small when it is a few lines
+in one area, needs no new behavior to try and touches no schema. Fix it directly in `<wt>`
+instead of sending a fixer, a worktree and a gate round trip, only when both hold: no gate merge is in progress (`MERGE_HEAD` absent) and no running task's
 write-set (table row or `r<n>` `writes`) covers the files. Then:
 1. Edit, run the unit tests and types for what you touched (never e2e, integration or builds),
    and commit with the usual trailers.
@@ -161,8 +163,15 @@ it if timing flakes or limit stops show up.
 
 ## Requests during the build
 
-A request that changes this feature: amend the spec first with the user's OK, then replan only
-the affected tasks (reference.md, replanning table). A request outside it:
+**Trial feedback.** A request the user makes while trying the feature counts as approved. Split it
+into its parts; each part becomes its own `cstack:worker` run, set up like a fixer `r<n>`
+(reference.md: the `running r<n> writes …` line, its branch and worktree) with its own
+write-set, and every part whose write-set doesn't overlap another's starts in the same turn. If a
+part changes a SPEC.md scenario, update the spec afterwards in one commit. It never goes to the
+small-fix lane (4a), however small: you coordinate, workers build.
+
+Any other request that changes this feature: amend the spec first with the user's OK, then
+replan only the affected tasks (reference.md, replanning table). A request outside it:
 `cstack-state <feature> append later L<n> <request>`, not started; it is listed in the
 end-of-run report and the Handoff. `later-done L<n>` closes it when the user takes it up or
 drops it.

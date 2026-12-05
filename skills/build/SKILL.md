@@ -8,7 +8,8 @@ description: "Route a request into the cstack flow: a question, a small change, 
 **You route each request to the right amount of process, then run that route.**
 
 State the route in one line before acting. One word from the user overrides it. Each request in
-a message is routed separately.
+a message is routed separately. Several requests in one message: route each, then start every
+independent one in the same turn, in parallel.
 
 cstack builds only in the repo the session started in. If `git rev-parse --show-toplevel` fails,
 answer any request below except a question or an investigation with one line: start claude in
@@ -34,7 +35,7 @@ Before the route runs, sweep finished features:
 |---|---|
 | Question | spawn `cstack:scout` (it answers in the how or why format) |
 | Confusion | re-explain more simply (`cstack:bro`) |
-| Small change (one area, a few files, nothing new to try) | do it directly and show the check |
+| Small change (one area, a few files, nothing new to try) | do it directly and show the check, unless a feature is being orchestrated in this session; then it goes to `cstack:orchestrate` as a worker run |
 | Bug | reproduce, fix, show the reproduction now passes |
 | Investigate, perf, find | `cstack:scout` with an open-ended brief ending in the stop-file line (below) |
 | Refactor with no visible change | the refactor route (below): plan, no spec; the existing tests are the check |

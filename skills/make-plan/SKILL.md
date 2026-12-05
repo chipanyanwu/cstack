@@ -42,7 +42,7 @@ t4 | M2 | S4 | t2, deploy:12 | src/jobs/ | light | pnpm lint && pnpm tsc --noEmi
 ````
 
 Table rules:
-- `id`: letters, digits, `.`, `_`, `-`, starting with a letter or digit; unique. Never `r<n>` (reserved for fixer runs). Use `t1`, `t2`, ...
+- `id`: letters, digits, `.`, `_`, `-`, starting with a letter or digit; unique. Never `r<n>` (reserved for fixer and trial-feedback runs). Use `t1`, `t2`, ...
 - `milestone`: a milestone name from the list above.
 - `scenarios`: SPEC.md ids (`S1, S3`), or `-`. Every `### S<n>` in SPEC.md must appear in some row's `scenarios` or as a `user:S<n>` in some `after`.
 - `after`: comma-separated task ids, `user:<what>` and `deploy:<PR>` events written in full (`user:S3`, `user:recheck-toasts`, `deploy:12`), or `-`. A scenario checked by the user gets `user:S<n>`. Add an edge whenever a task uses something another task changes (a type, endpoint, schema, exported name), not only when write-sets overlap.
